@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Pure-Python Vector PDF Figure Generator for Paper XVII v2
+Pure-Python Vector PDF Figure Generator for Paper XVII v3
 =========================================================
-Builds 5 crisp, publication-grade two-panel vector PDF figures directly from
+Builds 6 crisp, publication-grade two-panel vector PDF figures directly from
 verified JSON results in results/.
 """
 
@@ -580,23 +580,133 @@ def make_fig5(c2d):
     pdf.save(OUT / "fig5_2d_cdmft_cluster_purity.pdf")
 
 
+def make_fig6(c2d, c12d):
+    """Fig 6: (a) 12-Site (Nb=8) vs 8-Site (Nb=4) Bath-Convergence Stress Test;
+              (b) Frustrated Doped Cuprate (U/t=8, t'=-0.25t) Nodal/Antinodal Split & High-Doping Upper Bound."""
+    pdf = VectorPDF(540, 232)
+    r8 = c2d["cdmft_2x2_plaquette"]["rows"]
+    r12 = c12d["cdmft_12site_Nb8"]["rows"]
+    rdop = c12d["frustrated_and_doped"]["frustrated_hole_doped_U8t"]
+
+    # Panel A: 12-site (Nb=8) Symmetry-Resolved Charge vs Configurational Rescue
+    x0, y0, pw, ph = 46, 36, 212, 168
+    draw_panel_box(pdf, x0, y0, pw, ph, "(a) 12-Site (Nb=8) Symmetry-Resolved Rescue",
+                   "Interaction U / t  (D = 4t)", "Z_AN & Symmetry-Resolved Purity")
+
+    mx = lambda ut: x0 + (min(ut, 10.0) / 10.0) * pw
+    my = lambda v: y0 + (max(min(v, 1.05), 0.0) / 1.05) * ph
+    for yv in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
+        yy = my(yv)
+        pdf.line(x0, yy, x0 + pw, yy, color=C_GRID, lw=0.5)
+        pdf.text(x0 - 4, yy - 2.5, f"{yv:.1f}", size=7.0, align="right")
+    for xv in [0, 2, 4, 6, 8, 10]:
+        xx = mx(xv)
+        pdf.line(xx, y0, xx, y0 + ph, color=C_GRID, lw=0.5)
+        pdf.text(xx, y0 - 11, f"{xv}", size=7.0, align="center")
+
+    # Shade 12-site Mott transition U/t in [5.0, 5.8]
+    pdf.rect(mx(5.0), y0, mx(5.8) - mx(5.0), ph, fill=(1.0, 0.95, 0.94), stroke=None)
+    pdf.text(mx(5.4), y0 + ph - 11, "Uc~5.5t", size=5.8, bold=True, color=C_RED, align="center")
+
+    # Virtual charge-transfer deficit 1 - P_chg (lingers across Mott gap!)
+    pts_pchg = [(mx(r["U_over_t"]), my(r["one_minus_P_chg"])) for r in r12]
+    pdf.polyline(pts_pchg, color=C_PURPLE, lw=1.2, dash=[3, 2])
+    # Fixed-(Nc=4) configurational deficit 1 - P_conf(Nc=4) (collapses via RVB singlet!)
+    pts_pconf = [(mx(r["U_over_t"]), my(r["one_minus_P_conf_Nc4"])) for r in r12]
+    pdf.polyline(pts_pconf, color=C_GRAY, lw=1.2, dash=[2, 2])
+    # Total purity bound Phi1^2 * Phi_tot (inflated by virtual charge!)
+    pts_b12 = [(mx(r["U_over_t"]), my(r["phi_cluster_coarising"])) for r in r12]
+    pdf.polyline(pts_b12, color=C_ORANGE, lw=1.35, dash=[2, 2])
+    # Rescued symmetry-resolved configurational scaling Phi1^2 * S2_conf/S2_0
+    pts_s2c = [(mx(r["U_over_t"]), my(r["phi1_sq_phi_S2conf"])) for r in r12]
+    pdf.polyline(pts_s2c, color=C_TEAL, lw=1.55)
+    # 12-site exact Z_AN
+    pts_z12 = [(mx(r["U_over_t"]), my(r["Z_AN"])) for r in r12]
+    pdf.polyline(pts_z12, color=C_NAVY, lw=1.55)
+    for px, py in pts_z12:
+        pdf.circle(px, py, r=1.9, fill=C_NAVY)
+
+    lx, ly = x0 + pw - 114, y0 + ph - 60
+    pdf.rect(lx, ly, 110, 56, fill=(1, 1, 1), stroke=(0.75, 0.75, 0.75), lw=0.4)
+    for idx, (lab, col, dash) in enumerate([
+        ("12-site Z_AN (exact)", C_NAVY, None),
+        ("Phi1^2 * S2_conf/S2_0", C_TEAL, None),
+        ("Total Phi1^2*Phi_tot", C_ORANGE, [2, 2]),
+        ("Charge 1 - P_chg", C_PURPLE, [3, 2]),
+        ("Config 1 - P_conf(4)", C_GRAY, [2, 2]),
+    ]):
+        yy = ly + 48 - idx * 10.2
+        pdf.line(lx + 4, yy + 2, lx + 16, yy + 2, color=col, lw=1.3, dash=dash)
+        pdf.text(lx + 19, yy, lab, size=5.7)
+
+    # Panel B: Frustrated hole-doped cuprate (U/t=8, t'=-0.25t) vs doping delta
+    x1, y1, pw1, ph1 = 308, 36, 214, 168
+    draw_panel_box(pdf, x1, y1, pw1, ph1, "(b) Frustrated Doped Cuprate (U=8t, t'=-0.25t)",
+                   "Hole Doping delta = 1 - n", "Z_K and Static Bound vs. delta")
+
+    mx1 = lambda d: x1 + (min(max(d, 0.0), 0.32) / 0.32) * pw1
+    my1 = lambda v: y1 + (max(min(v, 0.55), 0.0) / 0.55) * ph1
+    for yv in [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]:
+        yy = my1(yv)
+        pdf.line(x1, yy, x1 + pw1, yy, color=C_GRID, lw=0.5)
+        pdf.text(x1 - 4, yy - 2.5, f"{yv:.1f}", size=7.0, align="right")
+    for xv in [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30]:
+        xx = mx1(xv)
+        pdf.line(xx, y1, xx, y1 + ph1, color=C_GRID, lw=0.5)
+        pdf.text(xx, y1 - 11, f"{xv:.2f}", size=6.7, align="center")
+
+    # Shade first-order Mott-to-metal jump delta in [0.01, 0.078]
+    pdf.rect(mx1(0.01), y1, mx1(0.078) - mx1(0.01), ph1, fill=(0.94, 0.96, 1.0), stroke=None)
+    pdf.text(mx1(0.044), y1 + ph1 - 11, "1st-ord", size=5.6, color=C_NAVY, align="center")
+
+    # Plot metallic doped branch (delta > 0.05) plus anchor Mott point (mu=0.95)
+    pts_rows = [rdop[0]] + [r for r in rdop if r["delta"] > 0.05]
+    for key, col, dash in [
+        ("Z_AN", C_NAVY, None),
+        ("Z_nodal_per", C_TEAL, None),
+        ("Z_K0", C_PURPLE, [3, 2]),
+        ("gt_sq_phi_clus", C_ORANGE, [2, 2]),
+    ]:
+        pts = [(mx1(r["delta"]), my1(r[key])) for r in pts_rows]
+        pdf.polyline(pts, color=col, lw=1.45, dash=dash)
+        for px, py in pts:
+            pdf.circle(px, py, r=2.0, fill=col)
+
+    lx2, ly2 = x1 + pw1 - 108, y1 + 5
+    pdf.rect(lx2, ly2, 104, 48, fill=(1, 1, 1), stroke=(0.75, 0.75, 0.75), lw=0.4)
+    for idx, (lab, col, dash) in enumerate([
+        ("Antinodal Z_(pi,0)", C_NAVY, None),
+        ("Nodal Z_(pi/2,pi/2)", C_TEAL, None),
+        ("Bonding Z_(0,0)", C_PURPLE, [3, 2]),
+        ("Static g_t^2 * Phi_c", C_ORANGE, [2, 2]),
+    ]):
+        yy = ly2 + 39 - idx * 10.5
+        pdf.line(lx2 + 4, yy + 2, lx2 + 16, yy + 2, color=col, lw=1.3, dash=dash)
+        pdf.text(lx2 + 19, yy, lab, size=5.8)
+
+    pdf.save(OUT / "fig6_12site_and_doped_stress_test.pdf")
+
+
 def main():
     ed = json.loads((RES / "ed_dmft_audit.json").read_text())
     sd = json.loads((RES / "self_dual_pade_audit.json").read_text())
     ipt = json.loads((RES / "keldysh_ipt_audit.json").read_text())
     c2d = json.loads((RES / "cdmft_2d_audit.json").read_text())
+    c12d = json.loads((RES / "cdmft_12site_and_doped_audit.json").read_text())
 
     make_fig1(ed, sd)
     make_fig2(ipt, ed)
     make_fig3(ipt)
     make_fig4(ipt)
     make_fig5(c2d)
+    make_fig6(c2d, c12d)
     for fn in [
         "fig1_mott_coexistence_and_purity.pdf",
         "fig2_keldysh_spectra_and_widom.pdf",
         "fig3_bad_metal_and_planckian.pdf",
         "fig4_doped_mott_strange_metal.pdf",
         "fig5_2d_cdmft_cluster_purity.pdf",
+        "fig6_12site_and_doped_stress_test.pdf",
     ]:
         p = OUT / fn
         print(f"Generated {p.name} ({p.stat().st_size} bytes)")

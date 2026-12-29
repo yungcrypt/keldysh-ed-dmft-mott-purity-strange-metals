@@ -275,6 +275,26 @@ def compute_plaquette_observables(psi_44: np.ndarray, H1_3: np.ndarray, H1_5: np
     S2_cluster = -math.log(max(P_cluster, 1e-12))
     phi_clus = (1.0 - P_cluster) / (15.0 / 16.0)
 
+    # 2b. Exact U(1) symmetry-resolved charge vs. configurational decomposition of rho_{2x2}
+    rho_2x2 = M_cb @ M_cb.T
+    diag_r = np.diag(rho_2x2)
+    c_all_r = np.arange(256)
+    nc_r = np.array([bin(int(x >> 4)).count("1") + bin(int(x & 0xF)).count("1") for x in c_all_r], dtype=np.int32)
+    p_nc_r = np.zeros(9, dtype=np.float64)
+    P_conf_r = np.ones(9, dtype=np.float64)
+    for n_val in range(9):
+        msk = np.where(nc_r == n_val)[0]
+        pn = float(np.sum(diag_r[msk]))
+        p_nc_r[n_val] = pn
+        if pn > 1e-12:
+            sub_r = rho_2x2[np.ix_(msk, msk)] / pn
+            P_conf_r[n_val] = float(np.sum(sub_r * sub_r))
+    P_chg = float(np.sum(p_nc_r * p_nc_r))
+    S2_chg = -math.log(max(P_chg, 1e-12))
+    S2_conf = S2_cluster - S2_chg
+    P_conf_Nc4 = float(P_conf_r[4])
+    sym_decomp_err = abs(P_cluster - float(np.sum((p_nc_r * p_nc_r) * P_conf_r)))
+
     # 3. Nearest-neighbor 2-site reduced density matrix rho_{01} -> I_2(0:1)
     rest_map = {}
     M_01_cols = []
@@ -351,6 +371,13 @@ def compute_plaquette_observables(psi_44: np.ndarray, H1_3: np.ndarray, H1_5: np
         "phi_clus": phi_clus,
         "phi_cluster_coarising": (phi_1 * phi_1) * phi_clus,
         "S2_cluster": S2_cluster,
+        "P_chg": P_chg,
+        "one_minus_P_chg": 1.0 - P_chg,
+        "S2_chg": S2_chg,
+        "S2_conf": S2_conf,
+        "P_conf_Nc4": P_conf_Nc4,
+        "one_minus_P_conf_Nc4": 1.0 - P_conf_Nc4,
+        "sym_decomp_err": sym_decomp_err,
         "I2_01": I2_01,
         "S0_dot_S1": s0s1_af,
         "S0_dot_S2": s0s2_diag,
@@ -499,12 +526,22 @@ def run_2d_cdmft_audit() -> dict:
         obs, xb = solve_cdmft_8site(ut * t, t=t, x_init=xb)
         cdmft_rows.append(obs)
 
+    # Normalize symmetry-resolved configurational purity & entropy by U=0 reference
+    ref0 = cdmft_rows[0]
+    for r in cdmft_rows:
+        r["phi_conf4"] = r["one_minus_P_conf_Nc4"] / ref0["one_minus_P_conf_Nc4"]
+        r["phi_S2conf"] = r["S2_conf"] / ref0["S2_conf"]
+        r["phi1_sq_phi_conf4"] = r["phi_1_sq"] * r["phi_conf4"]
+        r["phi1_sq_phi_S2conf"] = r["phi_1_sq"] * r["phi_S2conf"]
+
     # Compare scaling laws across U/t in [2, 12]
     sub = [r for r in cdmft_rows if r["U_over_t"] > 0.0]
     rmse_gutz = math.sqrt(float(np.mean([(r["phi_1"] - r["Z_AN"]) ** 2 for r in sub])))
     rmse_clus_only = math.sqrt(float(np.mean([(r["phi_clus"] - r["Z_AN"]) ** 2 for r in sub])))
     rmse_phi1_sq = math.sqrt(float(np.mean([(r["phi_1_sq"] - r["Z_AN"]) ** 2 for r in sub])))
     rmse_cluster_coarising = math.sqrt(float(np.mean([(r["phi_cluster_coarising"] - r["Z_AN"]) ** 2 for r in sub])))
+    rmse_conf4 = math.sqrt(float(np.mean([(r["phi1_sq_phi_conf4"] - r["Z_AN"]) ** 2 for r in sub])))
+    rmse_s2conf = math.sqrt(float(np.mean([(r["phi1_sq_phi_S2conf"] - r["Z_AN"]) ** 2 for r in sub])))
 
     return {
         "square_2d_single_site": sq,
@@ -514,8 +551,11 @@ def run_2d_cdmft_audit() -> dict:
             "rmse_cluster_only": float(rmse_clus_only),
             "rmse_single_site_phi1_sq": float(rmse_phi1_sq),
             "rmse_2d_cluster_coarising": float(rmse_cluster_coarising),
+            "rmse_phi1_sq_phi_conf4": float(rmse_conf4),
+            "rmse_phi1_sq_phi_S2conf": float(rmse_s2conf),
             "gain_vs_gutzwiller": float(rmse_gutz / max(rmse_cluster_coarising, 1e-12)),
             "gain_vs_single_site_sq": float(rmse_phi1_sq / max(rmse_cluster_coarising, 1e-12)),
+            "gain_conf4_vs_gutzwiller": float(rmse_gutz / max(rmse_conf4, 1e-12)),
         },
         "elapsed_sec": round(time.time() - t0, 2),
     }

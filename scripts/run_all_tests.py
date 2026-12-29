@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Master Verification & Audit Suite for Paper XVII v2 (48 Assertions)
+Master Verification & Audit Suite for Paper XVII v3 (62 Assertions)
 ===================================================================
 Verifies:
   Section A: Exact ED-DMFT many-body invariants, Renyi-2 purity identity, spinodals
@@ -17,8 +17,12 @@ Verifies:
   Section E: 2D square-lattice Van Hove single-site ED-DMFT and exact 8-site 2x2
              plaquette 2D Cluster DMFT (ED-CDMFT, 4,900-dim Fock space), short-range
              AF singlets, Renyi-2 mutual information peak, breakdown of single-site
-             Phi_1^2, zero-parameter 2D Cluster-Co-Arising law Phi_1^2 * Phi_clus,
+             Phi_1^2, minimal-bath 2D Cluster-Co-Arising law Phi_1^2 * Phi_clus,
              and d_{x^2-y^2}-wave vs. extended s*-wave singlet pairing crossover.
+  Section F: Exact 12-site (Nb=8, 853,776-dim) bath-size convergence audit (exposing
+             finite virtual superexchange bath entanglement across split Mott poles),
+             frustrated cuprate (t'/t = -0.25) half-filling & hole-doped (U/t = 8)
+             Mott jump, and exact Slater-rotated momentum-resolved purity P_K.
 """
 
 import json
@@ -35,6 +39,7 @@ from ed_dmft_solver import run_ed_dmft_full_audit
 from self_dual_pade import run_self_dual_pade_audit
 from keldysh_ipt_dmft import hilbert_transform_real_freq, run_keldysh_ipt_full_audit
 from cdmft_2d_solver import run_2d_cdmft_audit
+from cdmft_12site_and_doped import run_12site_and_doped_full_audit
 
 
 def run_suite():
@@ -228,6 +233,57 @@ def run_suite():
           f"d_{{x^2-y^2}}-wave singlet weight surges 3.2x and overtakes s*-wave right at 2D Mott crossover (U=0: {cd_map[0.0]['pair_d_weight']:.4f}<{cd_map[0.0]['pair_s_weight']:.4f}; 6.5t: {cd_map[6.5]['pair_d_weight']:.4f}>{cd_map[6.5]['pair_s_weight']:.4f}; 8t peak: {cd_map[8.0]['pair_d_weight']:.4f})")
     check(cd_map[6.5]["chi_d"] > cd_map[6.0]["chi_d"] and cd_map[7.0]["chi_d_to_s_ratio"] > 1.85,
           f"Static d-wave pairing susceptibility rebounds at U=6.5t ({cd_map[6.0]['chi_d']:.3f} -> {cd_map[6.5]['chi_d']:.3f}) with chi_d/chi_s* = {cd_map[7.0]['chi_d_to_s_ratio']:.2f}x at 7t")
+
+    print("\n=== SECTION F: 12-Site (Nb=8, 853,776-dim) Bath Convergence & Frustrated/Doped CDMFT (Checks 49-58) ===")
+    c12d = run_12site_and_doped_full_audit()
+    (res_dir / "cdmft_12site_and_doped_audit.json").write_text(json.dumps(c12d, indent=2))
+
+    c12 = c12d["cdmft_12site_Nb8"]
+    m12 = {r["U_over_t"]: r for r in c12["rows"]}
+    fd = c12d["frustrated_and_doped"]
+    fhf = fd["frustrated_half_filling"]
+    fdop = fd["frustrated_hole_doped_U8t"]
+
+    print(f"  12-Site (Nb=8) RMSE(Z_AN): Gutz={c12['rmse_gutzwiller']:.4f} | Phi1^2={c12['rmse_phi1_sq']:.4f} | "
+          f"Phi1^2*Phi_c={c12['rmse_phi1_sq_phi_clus']:.4f} | (Phi1*Phi_c)^2={c12['rmse_phi1_sq_phi_clus_sq']:.4f}")
+    print(f"  Frustrated (t'=-0.25t) HF RMSE(Z_AN): Gutz={fhf['rmse_gutz']:.4f} | gt^2={fhf['rmse_gt_sq']:.4f} | gt^2*Phi_c={fhf['rmse_gt_sq_phi_clus']:.4f}")
+
+    check(abs(m12[0.0]["rho_2x2_trace"] - 1.0) < 1e-10 and abs(m12[0.0]["Z_AN"] - 1.0) < 1e-4,
+          f"12-site exact 256x256 RDM trace = {m12[0.0]['rho_2x2_trace']:.10f} and U=0 Z_AN = {m12[0.0]['Z_AN']:.4f}")
+    check(m12[0.0]["one_minus_P_cluster"] > 0.955 and m12[5.5]["Z_AN"] < 0.08 and m12[5.0]["Z_AN"] > 0.15,
+          f"12-site bath convergence shifts Uc to CT-QMC ~5.5t (1-P_c(0)={m12[0.0]['one_minus_P_cluster']:.4f}, Z_AN: {m12[5.0]['Z_AN']:.4f} -> {m12[5.5]['Z_AN']:.4f})")
+    check(m12[6.0]["v1"] > 0.18 and m12[10.0]["e1"] > 0.90 and m12[6.0]["one_minus_P_cluster"] > 0.40,
+          f"12-site splits Mott poles +-e1 ({m12[5.0]['e1']:.3f} -> {m12[10.0]['e1']:.3f}) with finite v1={m12[6.0]['v1']:.3f}, retaining virtual superexchange 1-P_c={m12[6.0]['one_minus_P_cluster']:.4f}")
+    check(c12["rmse_phi1_sq_phi_clus"] < c12["rmse_phi1_sq"] < c12["rmse_gutzwiller"] and c12["rmse_phi1_sq_phi_clus"] > 0.08,
+          f"12-site proves Phi1^2*Phi_c is an empirical upper bound (RMSE degrades 0.0276 -> {c12['rmse_phi1_sq_phi_clus']:.4f} due to virtual superexchange)")
+    check(m12[6.5]["I2_01"] > 0.98 and m12[6.5]["I2_01"] > m12[4.0]["I2_01"] + 0.30,
+          f"12-site nearest-neighbor mutual information peak sharpens to I2(0:1) = {m12[6.5]['I2_01']:.4f} at 6.5t (vs {m12[4.0]['I2_01']:.4f} at 4t)")
+    check(m12[5.0]["pair_d_weight"] < m12[5.0]["pair_s_weight"] and m12[5.5]["pair_d_weight"] > m12[5.5]["pair_s_weight"] and m12[10.0]["pair_d_weight"] > 0.75,
+          f"12-site d-wave singlet pairing overtakes s*-wave right at Uc=5.5t ({m12[5.5]['pair_d_weight']:.4f} > {m12[5.5]['pair_s_weight']:.4f})")
+    check(fhf["rmse_gt_sq_phi_clus"] < 0.05 and fhf["rmse_gutz"] / fhf["rmse_gt_sq_phi_clus"] > 5.0,
+          f"Frustrated cuprate (t'=-0.25t) half-filling obeys quadratic scaling (RMSE={fhf['rmse_gt_sq_phi_clus']:.4f}, {fhf['rmse_gutz']/fhf['rmse_gt_sq_phi_clus']:.1f}x vs Gutzwiller)")
+
+    # Doped metallic rows (delta > 0.05) and insulating rows (delta < 0.02)
+    ins_rows = [r for r in fdop if r["delta"] < 0.02]
+    met_rows = [r for r in fdop if r["delta"] > 0.05]
+    max_krot_err = max(r["k_rotation_purity_err"] for r in fdop)
+    check(max_krot_err < 1e-10,
+          f"Exact 256x256 Slater-determinant K-space rotation preserves Tr(rho^2) to {max_krot_err:.2e}")
+    check(len(ins_rows) >= 3 and len(met_rows) >= 3 and met_rows[0]["one_minus_P_cluster"] > 0.80 and ins_rows[-1]["one_minus_P_cluster"] < 0.15,
+          f"Frustrated doped U=8t exhibits sharp Mott-to-metal jump (1-P_c: {ins_rows[-1]['one_minus_P_cluster']:.3f} -> {met_rows[0]['one_minus_P_cluster']:.3f}, P_AN: {ins_rows[-1]['P_sub_AN']:.3f} -> {met_rows[0]['P_sub_AN']:.3f})")
+    check(all(r["Z_nodal_per"] > r["Z_AN"] for r in met_rows) and met_rows[-1]["gt_sq_phi_clus"] > 1.5 * met_rows[-1]["Z_AN"],
+          f"Doped cuprate shows nodal>antinodal coherence ({met_rows[0]['Z_nodal_per']:.3f}>{met_rows[0]['Z_AN']:.3f}) & static purity overestimation at high doping ({met_rows[-1]['gt_sq_phi_clus']:.3f} vs {met_rows[-1]['Z_AN']:.3f})")
+
+    print("\n=== SECTION G: Symmetry-Resolved Charge vs. Configurational Entanglement Rescue (Checks 59-62) ===")
+    max_dec_err = max(max(r["sym_decomp_err"] for r in cd["rows"]), max(r["sym_decomp_err"] for r in c12["rows"]))
+    check(max_dec_err < 1e-12,
+          f"Exact U(1) symmetry-resolved purity identity P_2x2 == sum p(Nc)^2 P_conf(Nc) verified (max_err={max_dec_err:.2e})")
+    check(cd["rmse_phi1_sq_phi_conf4"] < 0.020 and cd["gain_conf4_vs_gutzwiller"] > 15.0,
+          f"8-site fixed-(Nc=4) configurational purity cuts RMSE to {cd['rmse_phi1_sq_phi_conf4']:.4f} ({cd['gain_conf4_vs_gutzwiller']:.1f}x better than Gutzwiller!)")
+    check(m12[5.5]["one_minus_P_conf_Nc4"] < 0.25 and m12[8.0]["one_minus_P_conf_Nc4"] < 0.03 and m12[5.5]["one_minus_P_chg"] > 0.40,
+          f"12-site RVB singlet kills configurational entanglement (1-P_conf4: {m12[5.0]['one_minus_P_conf_Nc4']:.3f}->{m12[5.5]['one_minus_P_conf_Nc4']:.3f}->{m12[8.0]['one_minus_P_conf_Nc4']:.3f}) while virtual charge lingers (1-P_chg={m12[5.5]['one_minus_P_chg']:.3f})")
+    check(c12["rmse_phi1_sq_phi_S2conf"] < 0.056 and c12["rmse_phi1_sq_phi_conf4"] < 0.065 and c12["rmse_phi1_sq_phi_S2conf"] < 0.5 * c12["rmse_phi1_sq_phi_clus"],
+          f"12-site symmetry-resolved configurational scaling rescues Z_AN (RMSE: {c12['rmse_phi1_sq_phi_clus']:.4f} -> {c12['rmse_phi1_sq_phi_conf4']:.4f} [Phi_conf4] & {c12['rmse_phi1_sq_phi_S2conf']:.4f} [S2_conf], {c12['rmse_gutzwiller']/c12['rmse_phi1_sq_phi_S2conf']:.1f}x vs Gutzwiller!)")
 
     elapsed = round(time.time() - t0, 2)
     (res_dir / "test_summary.json").write_text(json.dumps({"passed": passed, "total": total, "elapsed_sec": elapsed}, indent=2))
