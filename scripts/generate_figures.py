@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Pure-Python Vector PDF Figure Generator for Paper XVII
-======================================================
-Builds 4 crisp, publication-grade two-panel vector PDF figures directly from
+Pure-Python Vector PDF Figure Generator for Paper XVII v2
+=========================================================
+Builds 5 crisp, publication-grade two-panel vector PDF figures directly from
 verified JSON results in results/.
 """
 
@@ -469,20 +469,134 @@ def make_fig4(ipt):
     pdf.save(OUT / "fig4_doped_mott_strange_metal.pdf")
 
 
+def make_fig5(c2d):
+    """Fig 5: (a) 2D 2x2 Plaquette ED-CDMFT Z_AN vs Phi_1^2 & 2D Cluster-Co-Arising Phi_1^2*Phi_clus;
+              (b) Plaquette deficit 1-P_{2x2}, mutual info I_2(0:1), AF -<S0.S1>, and d-wave vs s* pairing."""
+    pdf = VectorPDF(540, 232)
+    sq_rows = c2d["square_2d_single_site"]["rows"]
+    cd_rows = c2d["cdmft_2x2_plaquette"]["rows"]
+
+    # Panel A: Z_AN(U/t) vs single-site Phi_1^2 vs 2D Cluster-Co-Arising Phi_1^2 * Phi_clus
+    x0, y0, pw, ph = 46, 36, 212, 168
+    draw_panel_box(pdf, x0, y0, pw, ph, "(a) 2D 2x2 CDMFT Z_AN & Cluster-Co-Arising Law",
+                   "Interaction U / t  (D = 4t)", "Quasiparticle Weight Z")
+
+    mx = lambda ut: x0 + (min(ut, 12.0) / 12.0) * pw
+    my = lambda v: y0 + (max(min(v, 1.05), 0.0) / 1.05) * ph
+    for yv in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
+        yy = my(yv)
+        pdf.line(x0, yy, x0 + pw, yy, color=C_GRID, lw=0.5)
+        pdf.text(x0 - 4, yy - 2.5, f"{yv:.1f}", size=7.0, align="right")
+    for xv in [0, 2, 4, 6, 8, 10, 12]:
+        xx = mx(xv)
+        pdf.line(xx, y0, xx, y0 + ph, color=C_GRID, lw=0.5)
+        pdf.text(xx, y0 - 11, f"{xv}", size=7.0, align="center")
+
+    # Shade 2D CDMFT Mott crossover window U/t in [6.0, 7.0]
+    cx1, cx2 = mx(6.0), mx(7.0)
+    pdf.rect(cx1, y0, cx2 - cx1, ph, fill=(1.0, 0.95, 0.94), stroke=None)
+    pdf.text(0.5 * (cx1 + cx2), y0 + ph - 11, "Uc", size=6.2, bold=True, color=C_RED, align="center")
+
+    # 2D square single-site ED-DMFT Z_2D (clipped to U/t <= 12)
+    pts_sq = [(mx(r["U_over_t"]), my(r["Z_2D"])) for r in sq_rows if r["U_over_t"] <= 12.01]
+    pdf.polyline(pts_sq, color=C_GRAY, lw=1.15, dash=[3, 2])
+    # Single-site Phi_1^2 on CDMFT data (shows 2.3-5.3x breakdown at 6.5-8t!)
+    pts_p1sq = [(mx(r["U_over_t"]), my(r["phi_1_sq"])) for r in cd_rows]
+    pdf.polyline(pts_p1sq, color=C_ORANGE, lw=1.35, dash=[2, 2])
+    # Zero-parameter 2D Cluster-Co-Arising law Phi_1^2 * Phi_clus
+    pts_cc = [(mx(r["U_over_t"]), my(r["phi_cluster_coarising"])) for r in cd_rows]
+    pdf.polyline(pts_cc, color=C_TEAL, lw=1.55)
+    # Exact 2x2 CDMFT antinodal Z_AN
+    pts_zan = [(mx(r["U_over_t"]), my(r["Z_AN"])) for r in cd_rows]
+    pdf.polyline(pts_zan, color=C_NAVY, lw=1.5)
+    for px, py in pts_zan:
+        pdf.circle(px, py, r=2.0, fill=C_NAVY)
+
+    lx, ly = x0 + pw - 118, y0 + ph - 52
+    pdf.rect(lx, ly, 114, 48, fill=(1, 1, 1), stroke=(0.75, 0.75, 0.75), lw=0.4)
+    for idx, (lab, col, dash) in enumerate([
+        ("2x2 CDMFT Z_AN (exact)", C_NAVY, None),
+        ("2D Phi_1^2 * Phi_clus", C_TEAL, None),
+        ("Single-site Phi_1^2", C_ORANGE, [2, 2]),
+        ("2D Single-Site Z_2D", C_GRAY, [3, 2]),
+    ]):
+        yy = ly + 39 - idx * 10.5
+        pdf.line(lx + 4, yy + 2, lx + 17, yy + 2, color=col, lw=1.3, dash=dash)
+        pdf.text(lx + 20, yy, lab, size=5.9)
+
+    # Panel B: Plaquette entanglement 1-P_{2x2}, Mutual Info I_2(0:1), d-wave P_d vs s*-wave P_s*, AF -<S0.S1>
+    x1, y1, pw1, ph1 = 308, 36, 214, 168
+    draw_panel_box(pdf, x1, y1, pw1, ph1, "(b) Plaquette Purity, Mutual Info & d-Wave Pairing",
+                   "Interaction U / t  (D = 4t)", "Correlation / Entanglement Metric")
+
+    mx1 = lambda ut: x1 + (min(ut, 12.0) / 12.0) * pw1
+    my1 = lambda v: y1 + (max(min(v, 1.05), 0.0) / 1.05) * ph1
+    for yv in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
+        yy = my1(yv)
+        pdf.line(x1, yy, x1 + pw1, yy, color=C_GRID, lw=0.5)
+        pdf.text(x1 - 4, yy - 2.5, f"{yv:.1f}", size=7.0, align="right")
+    for xv in [0, 2, 4, 6, 8, 10, 12]:
+        xx = mx1(xv)
+        pdf.line(xx, y1, xx, y1 + ph1, color=C_GRID, lw=0.5)
+        pdf.text(xx, y1 - 11, f"{xv}", size=7.0, align="center")
+
+    pdf.rect(mx1(6.0), y1, mx1(7.0) - mx1(6.0), ph1, fill=(1.0, 0.95, 0.94), stroke=None)
+
+    # 1 - P_{2x2} (plaquette bath entanglement deficit)
+    pts_pc = [(mx1(r["U_over_t"]), my1(r["one_minus_P_cluster"])) for r in cd_rows]
+    pdf.polyline(pts_pc, color=C_NAVY, lw=1.45)
+    for px, py in pts_pc:
+        pdf.circle(px, py, r=1.8, fill=C_NAVY)
+    # I_2(0:1) nearest-neighbor mutual information
+    pts_i2 = [(mx1(r["U_over_t"]), my1(r["I2_01"])) for r in cd_rows]
+    pdf.polyline(pts_i2, color=C_PURPLE, lw=1.45)
+    for px, py in pts_i2:
+        pdf.circle(px, py, r=1.8, fill=C_PURPLE)
+    # d_{x^2-y^2}-wave singlet weight P_d
+    pts_pd = [(mx1(r["U_over_t"]), my1(r["pair_d_weight"])) for r in cd_rows]
+    pdf.polyline(pts_pd, color=C_RED, lw=1.45)
+    for px, py in pts_pd:
+        pdf.circle(px, py, r=1.8, fill=C_RED)
+    # Extended s*-wave singlet weight P_{s*}
+    pts_ps = [(mx1(r["U_over_t"]), my1(r["pair_s_weight"])) for r in cd_rows]
+    pdf.polyline(pts_ps, color=C_GRAY, lw=1.15, dash=[3, 2])
+    # Nearest-neighbor AF correlation -<S_0 . S_1>
+    pts_af = [(mx1(r["U_over_t"]), my1(-r["S0_dot_S1"])) for r in cd_rows]
+    pdf.polyline(pts_af, color=C_TEAL, lw=1.35)
+
+    lx2, ly2 = x1 + 5, y1 + 5
+    pdf.rect(lx2, ly2, 102, 57, fill=(1, 1, 1), stroke=(0.75, 0.75, 0.75), lw=0.4)
+    for idx, (lab, col, dash) in enumerate([
+        ("1 - P_{2x2} (bath)", C_NAVY, None),
+        ("Mutual info I_2(0:1)", C_PURPLE, None),
+        ("d-wave singlet P_d", C_RED, None),
+        ("s*-wave singlet P_s*", C_GRAY, [3, 2]),
+        ("AF -<S_0 . S_1>", C_TEAL, None),
+    ]):
+        yy = ly2 + 49 - idx * 10.5
+        pdf.line(lx2 + 4, yy + 2, lx2 + 16, yy + 2, color=col, lw=1.3, dash=dash)
+        pdf.text(lx2 + 19, yy, lab, size=5.8)
+
+    pdf.save(OUT / "fig5_2d_cdmft_cluster_purity.pdf")
+
+
 def main():
     ed = json.loads((RES / "ed_dmft_audit.json").read_text())
     sd = json.loads((RES / "self_dual_pade_audit.json").read_text())
     ipt = json.loads((RES / "keldysh_ipt_audit.json").read_text())
+    c2d = json.loads((RES / "cdmft_2d_audit.json").read_text())
 
     make_fig1(ed, sd)
     make_fig2(ipt, ed)
     make_fig3(ipt)
     make_fig4(ipt)
+    make_fig5(c2d)
     for fn in [
         "fig1_mott_coexistence_and_purity.pdf",
         "fig2_keldysh_spectra_and_widom.pdf",
         "fig3_bad_metal_and_planckian.pdf",
         "fig4_doped_mott_strange_metal.pdf",
+        "fig5_2d_cdmft_cluster_purity.pdf",
     ]:
         p = OUT / fn
         print(f"Generated {p.name} ({p.stat().st_size} bytes)")

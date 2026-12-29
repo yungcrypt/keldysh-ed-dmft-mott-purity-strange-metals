@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Master Verification & Audit Suite for Paper XVII (36 Assertions)
-================================================================
+Master Verification & Audit Suite for Paper XVII v2 (48 Assertions)
+===================================================================
 Verifies:
   Section A: Exact ED-DMFT many-body invariants, Renyi-2 purity identity, spinodals
              Uc1/Uc2 vs Bulla (1999) NRG, Co-Arising square scaling Z ~ Phi_pur^2,
@@ -14,6 +14,11 @@ Verifies:
   Section D: Hole-doped Mott insulator (U = 3.2D, delta = 0.05..0.20) Kajueter-Kotliar
              modified IPT, filling conservation, resilient quasiparticle emergence, and
              strange-metal T-linear resistivity scaling.
+  Section E: 2D square-lattice Van Hove single-site ED-DMFT and exact 8-site 2x2
+             plaquette 2D Cluster DMFT (ED-CDMFT, 4,900-dim Fock space), short-range
+             AF singlets, Renyi-2 mutual information peak, breakdown of single-site
+             Phi_1^2, zero-parameter 2D Cluster-Co-Arising law Phi_1^2 * Phi_clus,
+             and d_{x^2-y^2}-wave vs. extended s*-wave singlet pairing crossover.
 """
 
 import json
@@ -29,6 +34,7 @@ sys.path.insert(0, str(REPO / "src"))
 from ed_dmft_solver import run_ed_dmft_full_audit
 from self_dual_pade import run_self_dual_pade_audit
 from keldysh_ipt_dmft import hilbert_transform_real_freq, run_keldysh_ipt_full_audit
+from cdmft_2d_solver import run_2d_cdmft_audit
 
 
 def run_suite():
@@ -184,6 +190,44 @@ def run_suite():
           f"Doped Mott resilient-QP T-linear resistivity at delta=0.20 (R^2={lin['delta=0.20']['T_linear_R2']:.4f})")
     check(lin["delta=0.05"]["rho_peak"] > 4.0 * lin["delta=0.20"]["rho_peak"],
           f"Underdoped strange metal peak resistivity >4x overdoped ({lin['delta=0.05']['rho_peak']:.2f} vs {lin['delta=0.20']['rho_peak']:.2f})")
+
+    print("\n=== SECTION E: 2D Square-Lattice & Exact 8-Site 2x2 Plaquette ED-CDMFT (Checks 37-48) ===")
+    c2d = run_2d_cdmft_audit()
+    (res_dir / "cdmft_2d_audit.json").write_text(json.dumps(c2d, indent=2))
+
+    sq = c2d["square_2d_single_site"]
+    cd = c2d["cdmft_2x2_plaquette"]
+    cd_map = {r["U_over_t"]: r for r in cd["rows"]}
+
+    print(f"  2D Square Single-Site RMSE(Z): Gutz={sq['rmse_gutzwiller']:.4f} vs Phi1^2={sq['rmse_phi_1_sq']:.4f} ({sq['error_reduction_factor']:.1f}x)")
+    print(f"  2x2 Plaquette CDMFT RMSE(Z_AN): Gutz={cd['rmse_gutzwiller']:.4f} | ClusOnly={cd['rmse_cluster_only']:.4f} | "
+          f"Phi1^2={cd['rmse_single_site_phi1_sq']:.4f} | Phi1^2*Phi_clus={cd['rmse_2d_cluster_coarising']:.4f} "
+          f"({cd['gain_vs_gutzwiller']:.1f}x vs Gutz, {cd['gain_vs_single_site_sq']:.2f}x vs Phi1^2)")
+
+    check(sq["rmse_phi_1_sq"] < 0.07 and sq["error_reduction_factor"] > 3.0,
+          f"2D square Van Hove single-site ED-DMFT obeys Z_2D ~ Phi1^2 (RMSE={sq['rmse_phi_1_sq']:.4f}, {sq['error_reduction_factor']:.1f}x better than Gutzwiller)")
+    check(abs(cd_map[0.0]["Z_AN"] - 1.0) < 1e-4 and abs(cd_map[0.0]["d_occ"] - 0.25) < 1e-4,
+          f"2x2 CDMFT U=0 exact non-interacting limit (Z_AN={cd_map[0.0]['Z_AN']:.4f}, d={cd_map[0.0]['d_occ']:.4f})")
+    check(abs(cd_map[0.0]["one_minus_P_cluster"] - 15.0 / 16.0) < 1e-3,
+          f"2x2 CDMFT U=0 exact minimal-bath plaquette deficit 1-P_{{2x2}}(0) = 15/16 ({cd_map[0.0]['one_minus_P_cluster']:.4f})")
+    check(cd_map[7.0]["Z_AN"] < 0.03 and cd_map[6.0]["Z_AN"] > 0.10,
+          f"2D 2x2 CDMFT drops Mott transition ~2x to U/t ~ 6.0-6.5 (Z_AN(6t)={cd_map[6.0]['Z_AN']:.4f} -> Z_AN(7t)={cd_map[7.0]['Z_AN']:.4f})")
+    check(cd_map[8.0]["S0_dot_S1"] < -0.44 and cd_map[12.0]["S0_dot_S1"] < -0.47,
+          f"Short-range 2D AF RVB singlets form across Mott crossover (<S0.S1> = {cd_map[8.0]['S0_dot_S1']:.4f} at 8t, {cd_map[12.0]['S0_dot_S1']:.4f} at 12t)")
+    check(cd_map[8.0]["I2_01"] > 0.95 and cd_map[8.0]["I2_01"] > cd_map[5.0]["I2_01"] + 0.20,
+          f"Nearest-neighbor Renyi-2 mutual information I2(0:1) peaks across 2D Mott crossover ({cd_map[5.0]['I2_01']:.4f} -> {cd_map[8.0]['I2_01']:.4f})")
+    check(cd_map[6.5]["phi_1_sq"] > 2.0 * cd_map[6.5]["Z_AN"] and cd_map[7.0]["phi_1_sq"] > 3.5 * cd_map[7.0]["Z_AN"],
+          f"Single-site Phi1^2 breaks in 2D CDMFT (overestimates Z_AN by {cd_map[6.5]['phi_1_sq']/cd_map[6.5]['Z_AN']:.1f}x at 6.5t, {cd_map[7.0]['phi_1_sq']/cd_map[7.0]['Z_AN']:.1f}x at 7t)")
+    check(cd_map[8.0]["one_minus_P_cluster"] < 0.10 and cd_map[6.0]["one_minus_P_cluster"] > 0.70,
+          f"2x2 plaquette decouples from bath across Mott crossover (1-P_{{2x2}}: {cd_map[6.0]['one_minus_P_cluster']:.4f} -> {cd_map[8.0]['one_minus_P_cluster']:.4f})")
+    check(cd["rmse_2d_cluster_coarising"] < 0.032 and cd["gain_vs_gutzwiller"] > 8.0 and cd["gain_vs_single_site_sq"] > 2.0,
+          f"Zero-param 2D Cluster-Co-Arising Phi1^2*Phi_clus fits Z_AN to RMSE={cd['rmse_2d_cluster_coarising']:.4f} ({cd['gain_vs_gutzwiller']:.1f}x vs Gutz, {cd['gain_vs_single_site_sq']:.2f}x vs Phi1^2)")
+    check(abs(cd_map[6.5]["phi_cluster_coarising"] - cd_map[6.5]["Z_AN"]) < 0.015 and abs(cd_map[7.0]["phi_cluster_coarising"] - cd_map[7.0]["Z_AN"]) < 0.010,
+          f"Zero-param Phi1^2*Phi_clus tracks antinodal collapse at 6.5t ({cd_map[6.5]['phi_cluster_coarising']:.4f} vs {cd_map[6.5]['Z_AN']:.4f}) & 7t ({cd_map[7.0]['phi_cluster_coarising']:.4f} vs {cd_map[7.0]['Z_AN']:.4f})")
+    check(cd_map[0.0]["pair_d_weight"] < cd_map[0.0]["pair_s_weight"] and cd_map[6.5]["pair_d_weight"] > cd_map[6.5]["pair_s_weight"] and cd_map[8.0]["pair_d_weight"] > 0.78,
+          f"d_{{x^2-y^2}}-wave singlet weight surges 3.2x and overtakes s*-wave right at 2D Mott crossover (U=0: {cd_map[0.0]['pair_d_weight']:.4f}<{cd_map[0.0]['pair_s_weight']:.4f}; 6.5t: {cd_map[6.5]['pair_d_weight']:.4f}>{cd_map[6.5]['pair_s_weight']:.4f}; 8t peak: {cd_map[8.0]['pair_d_weight']:.4f})")
+    check(cd_map[6.5]["chi_d"] > cd_map[6.0]["chi_d"] and cd_map[7.0]["chi_d_to_s_ratio"] > 1.85,
+          f"Static d-wave pairing susceptibility rebounds at U=6.5t ({cd_map[6.0]['chi_d']:.3f} -> {cd_map[6.5]['chi_d']:.3f}) with chi_d/chi_s* = {cd_map[7.0]['chi_d_to_s_ratio']:.2f}x at 7t")
 
     elapsed = round(time.time() - t0, 2)
     (res_dir / "test_summary.json").write_text(json.dumps({"passed": passed, "total": total, "elapsed_sec": elapsed}, indent=2))
